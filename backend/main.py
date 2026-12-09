@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from analysis import analyze_pages
+from compare import compare_documents
 from explain import explain_risks, summarize
 from policy import load_policy, save_policy
 from qa import answer_question
@@ -124,6 +125,18 @@ def ask(doc_id: str, question: str):
     doc = load_document(doc_id)
     analysis = analyze_pages(doc["pages"])
     return answer_question(question, analysis["clauses"])
+
+
+@app.get("/compare")
+def compare(old_id: str, new_id: str):
+    old_doc = load_document(old_id)
+    new_doc = load_document(new_id)
+    result = compare_documents(old_doc, new_doc, load_policy())
+    return {
+        "old_filename": old_doc["filename"],
+        "new_filename": new_doc["filename"],
+        **result,
+    }
 
 
 @app.get("/policy")
