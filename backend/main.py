@@ -3,7 +3,6 @@ import re
 import uuid
 from pathlib import Path
 
-import pymupdf
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
@@ -11,6 +10,7 @@ from pydantic import BaseModel, Field
 from analysis import analyze_pages
 from compare import compare_documents
 from explain import explain_risks, summarize
+from extract import SUPPORTED, extract_pages
 from policy import load_policy, save_policy
 from qa import answer_question
 from risk import detect_risks
@@ -30,20 +30,13 @@ PARSED_DIR = Path("data/parsed")
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 PARSED_DIR.mkdir(parents=True, exist_ok=True)
 
+MAX_BYTES = 25 * 1024 * 1024  # 25 MB
+
 
 class Policy(BaseModel):
     min_payment_days: int = Field(ge=1, le=365)
     require_confidentiality: bool
     require_termination: bool
-
-
-def extract_pages(pdf_path: Path) -> list[dict]:
-    """Return the text of each page, keeping page numbers for citations."""
-    pages = []
-    with pymupdf.open(pdf_path) as pdf:
-        for index, page in enumerate(pdf):
-            pages.append({"page": index + 1, "text": page.get_text()})
-    return pages
 
 
 def load_document(doc_id: str) -> dict:
@@ -58,14 +51,31 @@ def load_document(doc_id: str) -> dict:
 
 @app.post("/documents")
 async def upload_document(file: UploadFile = File(...)):
-    if not file.filename.lower().endswith(".pdf"):
-        raise HTTPException(status_code=400, detail="Only PDF files for now")
+    ext = Path(file.filename or "").suffix.lower()
+    if ext not in SUPPORTED:
+        raise HTTPException(
+            status_code=400,
+            detail="Unsupported file type. Use: " + ", ".join(sorted(SUPPORTED)),
+        )
+
+    data = await file.read()
+    if len(data) > MAX_BYTES:
+        raise HTTPException(status_code=413, detail="File is larger than 25 MB")
 
     doc_id = uuid.uuid4().hex
-    pdf_path = UPLOAD_DIR / f"{doc_id}.pdf"
-    pdf_path.write_bytes(await file.read())
+    saved_path = UPLOAD_DIR / f"{doc_id}{ext}"
+    saved_path.write_bytes(data)
 
-    pages = extract_pages(pdf_path)
+    try:
+        pages = extract_pages(saved_path)
+    except RuntimeError as err:
+        raise HTTPException(status_code=422, detail=str(err))
+    except Exception:
+        raise HTTPException(
+            status_code=422,
+            detail="Could not read this file. It may be damaged or password-protected.",
+        )
+
     total_chars = sum(len(p["text"].strip()) for p in pages)
 
     result = {
@@ -73,7 +83,7 @@ async def upload_document(file: UploadFile = File(...)):
         "filename": file.filename,
         "page_count": len(pages),
         "pages": pages,
-        # almost no text usually means a scanned PDF that needs OCR
+        # still almost no text after OCR means the file is blank or unreadable
         "needs_ocr": total_chars < 50,
     }
     (PARSED_DIR / f"{doc_id}.json").write_text(json.dumps(result))
