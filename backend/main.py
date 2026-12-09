@@ -3,9 +3,12 @@ import re
 import uuid
 from pathlib import Path
 
-import fitz  # PyMuPDF
+import pymupdf
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+
+from analysis import analyze_pages
+from risk import detect_risks
 
 app = FastAPI(title="Contract Analyzer")
 
@@ -26,10 +29,20 @@ PARSED_DIR.mkdir(parents=True, exist_ok=True)
 def extract_pages(pdf_path: Path) -> list[dict]:
     """Return the text of each page, keeping page numbers for citations."""
     pages = []
-    with fitz.open(pdf_path) as pdf:
+    with pymupdf.open(pdf_path) as pdf:
         for index, page in enumerate(pdf):
             pages.append({"page": index + 1, "text": page.get_text()})
     return pages
+
+
+def load_document(doc_id: str) -> dict:
+    # Only allow hex IDs so nobody can request ../../secret files
+    if not re.fullmatch(r"[0-9a-f]{32}", doc_id):
+        raise HTTPException(status_code=400, detail="Invalid document ID")
+    path = PARSED_DIR / f"{doc_id}.json"
+    if not path.exists():
+        raise HTTPException(status_code=404, detail="Document not found")
+    return json.loads(path.read_text())
 
 
 @app.post("/documents")
@@ -63,10 +76,19 @@ async def upload_document(file: UploadFile = File(...)):
 
 @app.get("/documents/{doc_id}")
 def get_document(doc_id: str):
-    # Only allow hex IDs so nobody can request ../../secret files
-    if not re.fullmatch(r"[0-9a-f]{32}", doc_id):
-        raise HTTPException(status_code=400, detail="Invalid document ID")
-    path = PARSED_DIR / f"{doc_id}.json"
-    if not path.exists():
-        raise HTTPException(status_code=404, detail="Document not found")
-    return json.loads(path.read_text())
+    return load_document(doc_id)
+
+
+@app.get("/documents/{doc_id}/analysis")
+def get_analysis(doc_id: str):
+    doc = load_document(doc_id)
+    result = analyze_pages(doc["pages"])
+    return {"doc_id": doc_id, "filename": doc["filename"], **result}
+
+
+@app.get("/documents/{doc_id}/risks")
+def get_risks(doc_id: str):
+    doc = load_document(doc_id)
+    analysis = analyze_pages(doc["pages"])
+    risks = detect_risks(analysis["clauses"])
+    return {"doc_id": doc_id, "filename": doc["filename"], "risks": risks}
