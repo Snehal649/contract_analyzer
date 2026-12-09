@@ -8,6 +8,7 @@ from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
 from analysis import analyze_pages
+from explain import explain_risks, summarize
 from risk import detect_risks
 
 app = FastAPI(title="Contract Analyzer")
@@ -92,3 +93,16 @@ def get_risks(doc_id: str):
     analysis = analyze_pages(doc["pages"])
     risks = detect_risks(analysis["clauses"])
     return {"doc_id": doc_id, "filename": doc["filename"], "risks": risks}
+
+
+@app.get("/documents/{doc_id}/report")
+def get_report(doc_id: str):
+    doc = load_document(doc_id)
+    analysis = analyze_pages(doc["pages"])
+    risks = detect_risks(analysis["clauses"])
+    return {
+        "doc_id": doc_id,
+        "filename": doc["filename"],
+        "summary": summarize(risks),
+        "findings": explain_risks(risks),
+    }
