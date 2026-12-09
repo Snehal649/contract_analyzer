@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from analysis import analyze_pages
 from explain import explain_risks, summarize
+from qa import answer_question
 from risk import detect_risks
 
 app = FastAPI(title="Contract Analyzer")
@@ -106,3 +107,10 @@ def get_report(doc_id: str):
         "summary": summarize(risks),
         "findings": explain_risks(risks),
     }
+
+
+@app.get("/documents/{doc_id}/ask")
+def ask(doc_id: str, question: str):
+    doc = load_document(doc_id)
+    analysis = analyze_pages(doc["pages"])
+    return answer_question(question, analysis["clauses"])
