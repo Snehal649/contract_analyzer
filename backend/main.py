@@ -6,18 +6,20 @@ from pathlib import Path
 import pymupdf
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
 
 from analysis import analyze_pages
 from explain import explain_risks, summarize
+from policy import load_policy, save_policy
 from qa import answer_question
 from risk import detect_risks
 
 app = FastAPI(title="Contract Analyzer")
 
-# Lets the React app (added later) talk to this backend
+# Lets the React app talk to this backend
 app.add_middleware(
     CORSMiddleware,
-       allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -26,6 +28,12 @@ UPLOAD_DIR = Path("data/uploads")
 PARSED_DIR = Path("data/parsed")
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 PARSED_DIR.mkdir(parents=True, exist_ok=True)
+
+
+class Policy(BaseModel):
+    min_payment_days: int = Field(ge=1, le=365)
+    require_confidentiality: bool
+    require_termination: bool
 
 
 def extract_pages(pdf_path: Path) -> list[dict]:
@@ -92,7 +100,7 @@ def get_analysis(doc_id: str):
 def get_risks(doc_id: str):
     doc = load_document(doc_id)
     analysis = analyze_pages(doc["pages"])
-    risks = detect_risks(analysis["clauses"])
+    risks = detect_risks(analysis["clauses"], load_policy())
     return {"doc_id": doc_id, "filename": doc["filename"], "risks": risks}
 
 
@@ -100,10 +108,12 @@ def get_risks(doc_id: str):
 def get_report(doc_id: str):
     doc = load_document(doc_id)
     analysis = analyze_pages(doc["pages"])
-    risks = detect_risks(analysis["clauses"])
+    policy = load_policy()
+    risks = detect_risks(analysis["clauses"], policy)
     return {
         "doc_id": doc_id,
         "filename": doc["filename"],
+        "policy": policy,
         "summary": summarize(risks),
         "findings": explain_risks(risks),
     }
@@ -114,3 +124,13 @@ def ask(doc_id: str, question: str):
     doc = load_document(doc_id)
     analysis = analyze_pages(doc["pages"])
     return answer_question(question, analysis["clauses"])
+
+
+@app.get("/policy")
+def get_policy():
+    return load_policy()
+
+
+@app.put("/policy")
+def update_policy(policy: Policy):
+    return save_policy(policy.model_dump())

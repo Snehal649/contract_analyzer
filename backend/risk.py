@@ -1,6 +1,5 @@
 import re
 
-# Each rule: what to look for, how risky it is, and why
 CLAUSE_RULES = [
     {
         "id": "unlimited_liability",
@@ -27,13 +26,15 @@ CLAUSE_RULES = [
 ]
 
 PAYMENT_WORDS = re.compile(r"\b(pay|payment|invoice)\b", re.IGNORECASE)
-PAYMENT_DAYS = re.compile(r"within\s+(\d+)\s+(?:business\s+|calendar\s+)?days?", re.IGNORECASE)
-SHORT_PAYMENT_LIMIT = 15  # days; each company can change this later
+PAYMENT_DAYS = re.compile(
+    r"within\s+(\d+)\s+(?:business\s+|calendar\s+)?days?", re.IGNORECASE
+)
 
-# Clauses we expect to see in a vendor agreement
+# Clauses we expect to see; "policy_key" says which policy switch controls each
 EXPECTED_CLAUSES = [
     {
         "id": "confidentiality",
+        "policy_key": "require_confidentiality",
         "level": "Medium",
         "pattern": re.compile(r"confidential", re.IGNORECASE),
         "reason": "No confidentiality clause was found.",
@@ -41,6 +42,7 @@ EXPECTED_CLAUSES = [
     },
     {
         "id": "termination",
+        "policy_key": "require_termination",
         "level": "High",
         "pattern": re.compile(r"terminat", re.IGNORECASE),
         "reason": "No termination clause was found.",
@@ -49,7 +51,7 @@ EXPECTED_CLAUSES = [
 ]
 
 
-def detect_risks(clauses: list[dict]) -> list[dict]:
+def detect_risks(clauses: list[dict], policy: dict) -> list[dict]:
     risks = []
 
     for clause in clauses:
@@ -71,17 +73,18 @@ def detect_risks(clauses: list[dict]) -> list[dict]:
                     }
                 )
 
-        # Short payment terms
+        # Payment deadline shorter than the company policy allows
         if PAYMENT_WORDS.search(text):
             for m in PAYMENT_DAYS.finditer(text):
                 days = int(m.group(1))
-                if days <= SHORT_PAYMENT_LIMIT:
+                if days < policy["min_payment_days"]:
                     risks.append(
                         {
                             "rule": "short_payment_term",
                             "level": "Medium",
-                            "reason": f"Payment is due within {days} days, "
-                            "which may be tight for the finance team.",
+                            "reason": f"Payment is due within {days} days. "
+                            f"Company policy asks for at least "
+                            f"{policy['min_payment_days']} days.",
                             "review": "Check this against the company payment policy.",
                             "evidence": text,
                             "trigger": m.group(0),
@@ -90,10 +93,12 @@ def detect_risks(clauses: list[dict]) -> list[dict]:
                         }
                     )
 
-    # Missing clauses
+    # Missing clauses, only if the policy requires them
     full_text = " ".join(c["text"] for c in clauses)
     for rule in EXPECTED_CLAUSES:
-        if not rule["pattern"].search(full_text):
+        if policy.get(rule["policy_key"], True) and not rule["pattern"].search(
+            full_text
+        ):
             risks.append(
                 {
                     "rule": "missing_" + rule["id"],

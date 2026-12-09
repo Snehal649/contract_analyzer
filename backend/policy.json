@@ -1,0 +1,5 @@
+{
+  "min_payment_days": 15,
+  "require_confidentiality": true,
+  "require_termination": true
+}
