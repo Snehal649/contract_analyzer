@@ -2,7 +2,7 @@ import re
 from difflib import SequenceMatcher
 
 from analysis import PATTERNS, analyze_pages
-from risk import PAYMENT_DAYS, PAYMENT_WORDS, detect_risks
+from risk import PAYMENT_DAYS, PAYMENT_WORDS, days_from_match, detect_risks
 
 SIMILARITY_LIMIT = 0.6  # how alike two clauses must be to count as the same
 
@@ -81,7 +81,7 @@ def first_payment_days(text: str):
     if not PAYMENT_WORDS.search(text):
         return None
     m = PAYMENT_DAYS.search(text)
-    return int(m.group(1)) if m else None
+    return days_from_match(m) if m else None
 
 
 def business_impact(old_text: str, new_text: str, values: list[dict]) -> list[str]:
