@@ -2,3 +2,8 @@ venv/
 .venv/
 __pycache__/
 data/
+node_modules/
+dist/
+policy.json
+.env
+*.pyc
