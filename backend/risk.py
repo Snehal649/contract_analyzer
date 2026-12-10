@@ -1,11 +1,12 @@
 import re
 
-# ---------- Unlimited liability ----------
-# A limit word only counts when liability/damages/losses are in the same sentence
+
+
 KEY = r"(?:liab\w*|damages|losses|responsib\w*|indemn\w*)"
 LIMIT = (
     r"(?:without\s+(?:any\s+)?limit(?:ation)?s?\b"
     r"|\bunlimited\b"
+    r"|\buncapped\b"
     r"|\bno\s+(?:upper\s+)?(?:limit|cap|ceiling)\b"
     r"|\bnot\s+(?:be\s+)?subject\s+to\s+any\s+(?:cap|limit\w*))"
 )
@@ -14,14 +15,17 @@ UNLIMITED_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
-# ---------- Automatic renewal ----------
+
 RENEWAL_PATTERN = re.compile(
     r"renews?\s+automatically"
     r"|automatically\s+(?:renews?|extends?)"
     r"|automatic(?:ally)?\s+(?:renew\w*|extension)"
     r"|auto-?renew\w*"
     r"|(?:renews?|continues?)\s+for\s+successive"
-    r"|successive\s+(?:[\w]+[- ]){0,2}(?:terms?|periods?)",
+    r"|successive\s+(?:[\w]+[- ]){0,2}(?:terms?|periods?)"
+    r"|\bevergreen\b"
+    r"|\b(?:renews?|extends?)\b[^.;]{0,40}?\bautomatically\b"
+    r"|\bextends?\s+(?:each|every)\s+(?:year|month|term)\b",
     re.IGNORECASE,
 )
 
