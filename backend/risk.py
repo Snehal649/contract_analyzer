@@ -1,12 +1,27 @@
 import re
 
-# "no limit" counts only when liability or damages are mentioned nearby
+# ---------- Unlimited liability ----------
+# A limit word only counts when liability/damages/losses are in the same sentence
+KEY = r"(?:liab\w*|damages|losses|responsib\w*|indemn\w*)"
+LIMIT = (
+    r"(?:without\s+(?:any\s+)?limit(?:ation)?s?\b"
+    r"|\bunlimited\b"
+    r"|\bno\s+(?:upper\s+)?(?:limit|cap|ceiling)\b"
+    r"|\bnot\s+(?:be\s+)?subject\s+to\s+any\s+(?:cap|limit\w*))"
+)
 UNLIMITED_PATTERN = re.compile(
-    r"without\s+limit(?:ation)?"
-    r"|unlimited\s+liabilit(?:y|ies)"
-    r"|(?:liab\w*|damages|losses)\b[^.;]{0,60}\bno\s+(?:limit|cap)\b"
-    r"|\bno\s+(?:limit|cap)\b[^.;]{0,60}\b(?:liab\w*|damages|losses)\b"
-    r"|accepts?\s+unlimited",
+    rf"\b{KEY}\b[^.;]{{0,60}}?{LIMIT}|{LIMIT}[^.;]{{0,60}}?\b{KEY}\b",
+    re.IGNORECASE,
+)
+
+# ---------- Automatic renewal ----------
+RENEWAL_PATTERN = re.compile(
+    r"renews?\s+automatically"
+    r"|automatically\s+(?:renews?|extends?)"
+    r"|automatic(?:ally)?\s+(?:renew\w*|extension)"
+    r"|auto-?renew\w*"
+    r"|(?:renews?|continues?)\s+for\s+successive"
+    r"|successive\s+(?:[\w]+[- ]){0,2}(?:terms?|periods?)",
     re.IGNORECASE,
 )
 
@@ -22,31 +37,33 @@ CLAUSE_RULES = [
     {
         "id": "auto_renewal",
         "level": "Medium",
-        "pattern": re.compile(
-            r"renews?\s+automatically|automatically\s+renews?|automatic(?:ally)?\s+renew"
-            r"|auto-?renew",
-            re.IGNORECASE,
-        ),
+        "pattern": RENEWAL_PATTERN,
         "reason": "Automatic renewal may lock the company in if the notice "
         "deadline is missed.",
         "review": "Note the notice deadline and add it to the calendar.",
     },
 ]
 
+# ---------- Payment deadlines ----------
 PAYMENT_WORDS = re.compile(r"\b(pay|payment|invoice)\b", re.IGNORECASE)
 
 NUMBER_WORDS = {
     "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
     "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11,
-    "twelve": 12, "fifteen": 15, "twenty": 20, "thirty": 30,
-    "forty-five": 45, "forty five": 45, "sixty": 60, "ninety": 90,
+    "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15,
+    "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19,
+    "twenty": 20, "thirty": 30, "forty": 40, "forty-five": 45,
+    "forty five": 45, "fifty": 50, "sixty": 60, "seventy": 70,
+    "eighty": 80, "ninety": 90,
 }
 WORDS = "|".join(sorted(NUMBER_WORDS, key=len, reverse=True))
 
-# Matches "within 7 days", "within five (5) days", "within ten business days"
+# Matches "within 7 days", "within five (5) days", "due 14 days after",
+# "payable in thirty days", "within ten business days"
 PAYMENT_DAYS = re.compile(
-    rf"within\s+(?:(\d+)|({WORDS}))(?:\s*\(\s*(\d+)\s*\))?\s+"
-    r"(?:business\s+|calendar\s+)?days?",
+    rf"\b(?:within|due(?:\s+(?:in|within))?|payable(?:\s+(?:in|within))?)\s+"
+    rf"(?:(\d+)|({WORDS}))(?:\s*\(\s*(\d+)\s*\))?\s+"
+    r"(?:business\s+|calendar\s+|working\s+)?days?\b",
     re.IGNORECASE,
 )
 
@@ -59,6 +76,7 @@ def days_from_match(m) -> int:
     return NUMBER_WORDS[m.group(2).lower()]
 
 
+# ---------- Expected clauses ----------
 EXPECTED_CLAUSES = [
     {
         "id": "confidentiality",
@@ -72,7 +90,10 @@ EXPECTED_CLAUSES = [
         "id": "termination",
         "policy_key": "require_termination",
         "level": "High",
-        "pattern": re.compile(r"terminat", re.IGNORECASE),
+        "pattern": re.compile(
+            r"terminat|cancel\w*|\bend\s+(?:this|the)\s+(?:agreement|contract)\b",
+            re.IGNORECASE,
+        ),
         "reason": "No termination clause was found.",
         "review": "Confirm how either party can end the agreement.",
     },
